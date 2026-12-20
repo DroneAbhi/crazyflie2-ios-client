@@ -1,0 +1,39 @@
+name: Build Crazyflie IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build unsigned archive
+        run: |
+          xcodebuild -project "Crazyflie client.xcodeproj" \
+            -scheme "Crazyflie client" \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/Crazyflie.xcarchive \
+            archive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/Payload
+          cp -r "build/Crazyflie.xcarchive/Products/Applications/Crazyflie client.app" build/Payload/
+          cd build
+          zip -r Crazyflie.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Crazyflie-IPA
+          path: build/Crazyflie.ipa

@@ -2,9 +2,6 @@
 //  ViewModel.swift
 //  Crazyflie client
 //
-//  Created by Martin Eberl on 23.01.17.
-//  Copyright © 2017 Bitcraze. All rights reserved.
-//
 
 import Foundation
 
@@ -25,6 +22,10 @@ final class ViewModel {
     
     fileprivate(set) var progress: Float = 0
     fileprivate(set) var topButtonTitle: String
+    fileprivate(set) var hoverButtonTitle: String = "Takeoff"
+    fileprivate(set) var hoverStatusText: String = "Grounded"
+    fileprivate(set) var isHoveringActive: Bool = false
+    fileprivate(set) var isConnected: Bool = false
     
     init() {
         topButtonTitle = "Connect"
@@ -36,6 +37,8 @@ final class ViewModel {
         rightJoystickProvider.add(observer: self)
         
         crazyFlie = CrazyFlie(delegate: self)
+        crazyFlie?.leftJoystick = leftJoystickProvider
+        crazyFlie?.rightJoystick = rightJoystickProvider
         loadDefaults()
     }
     
@@ -45,19 +48,22 @@ final class ViewModel {
     }
     
     var leftXTitle: String? {
-        return title(at: 0)
+        return isHoveringActive ? "Yaw" : title(at: 0)
     }
     var rightXTitle: String? {
-        return title(at: 2)
+        return isHoveringActive ? "Left / Right" : title(at: 2)
     }
     var leftYTitle: String? {
-        return title(at: 1)
+        return isHoveringActive ? "Height" : title(at: 1)
     }
     var rightYTitle: String? {
-        return title(at: 3)
+        return isHoveringActive ? "Fwd / Back" : title(at: 3)
     }
     
     var bothThumbsOnJoystick: Bool {
+        if isHoveringActive {
+            return true // Hide "Place both thumbs" warning while hovering hands-free
+        }
         return leftJoystickProvider.activated && rightJoystickProvider.activated
     }
     
@@ -80,11 +86,18 @@ final class ViewModel {
         crazyFlie?.connect(nil)
     }
     
+    func toggleTakeoffLand() {
+        crazyFlie?.toggleTakeoffLand()
+    }
+    
+    func emergencyStop() {
+        crazyFlie?.emergencyStop()
+    }
+    
     // MARK: - Private Methods
     
     private func title(at index: Int) -> String? {
         guard controlMode.titles.indices.contains(index) else { return nil }
-        
         return controlMode.titles[index]
     }
     
@@ -146,6 +159,7 @@ final class ViewModel {
     
     fileprivate func updateWith(state: CrazyFlieState) {
         topButtonTitle = "Cancel"
+        isConnected = false
         switch state {
         case .idle:
             progress = 0
@@ -161,6 +175,7 @@ final class ViewModel {
         case .connected:
             progress = 1
             topButtonTitle = "Disconnect"
+            isConnected = true
         }
     }
 }
@@ -168,7 +183,6 @@ final class ViewModel {
 extension ViewModel: BCJoystickViewModelObserver {
     func didUpdateState() {
         calibrateMotionIfNeeded()
-        
         delegate?.signalUpdate()
     }
 }
@@ -179,7 +193,7 @@ extension ViewModel: SettingsViewModelObserver {
     }
 }
 
-//MARK: - Crazyflie
+// MARK: - Crazyflie
 extension ViewModel: CrazyFlieDelegate {
     func didSend() {
         
@@ -192,5 +206,27 @@ extension ViewModel: CrazyFlieDelegate {
     
     func didFail(with title: String, message: String?) {
         delegate?.signalFailed(with: title, message: message)
+    }
+    
+    func didUpdateHover(phase: HoverFlightPhase, targetHeight: Float) {
+        switch phase {
+        case .grounded:
+            isHoveringActive = false
+            hoverButtonTitle = "Takeoff"
+            hoverStatusText = "Grounded"
+        case .takingOff:
+            isHoveringActive = true
+            hoverButtonTitle = "Land"
+            hoverStatusText = String(format: "Taking off: %.2fm", targetHeight)
+        case .hovering:
+            isHoveringActive = true
+            hoverButtonTitle = "Land"
+            hoverStatusText = String(format: "Hover: %.2fm", targetHeight)
+        case .landing:
+            isHoveringActive = true
+            hoverButtonTitle = "Hover"
+            hoverStatusText = String(format: "Landing: %.2fm", targetHeight)
+        }
+        delegate?.signalUpdate()
     }
 }
